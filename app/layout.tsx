@@ -3,7 +3,7 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { globalSchema } from "@/lib/seo/schema";
 import "./globals.css";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://novo.equatec-eng.com.br";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://eap.equatec-eng.com.br";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
