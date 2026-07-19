@@ -65,19 +65,25 @@ export default function FinanceiroContratosPage() {
         </div>
 
         <div className="mb-10 rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-8 shadow-2xl">
+          <img
+            src="/brand/equatec-contracts.png"
+            alt="EQUATEC Contracts"
+            className="mb-6 max-h-36 w-auto rounded-2xl bg-white object-contain p-3"
+          />
+
           <p className="mb-3 text-sm font-bold uppercase tracking-[0.25em] text-cyan-300">
-            EQUATEC • GESTÃO FINANCEIRA DE CONTRATOS
+            EQUATEC CONTRACTS • SISTEMA DE GESTÃO INTELIGENTE
           </p>
 
           <h1 className="max-w-5xl text-4xl font-black tracking-tight md:text-5xl">
-            Gestão Financeira de Contratos
+            EQUATEC Contracts
           </h1>
 
           <p className="mt-5 max-w-5xl text-base leading-7 text-slate-300">
             Cockpit financeiro para diagnóstico contratual, revisão orçamentária
             e provisão mensal de Resultado/EBITDA, integrado ao ecossistema
-            EQUATEC com upload de bases, regras contábeis, rastreabilidade e
-            preparação para IA aplicada.
+            EQUATEC com upload de bases, regras contábeis, rastreabilidade,
+            análise de contratos por IA e visão executiva de alta performance.
           </p>
 
           <div className="mt-8 grid gap-4 md:grid-cols-4">
@@ -103,7 +109,7 @@ export default function FinanceiroContratosPage() {
             <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
               <p className="text-sm text-slate-400">Próxima fase</p>
               <strong className="mt-2 block text-xl font-black text-cyan-300">
-                Parser Excel
+                IA Contratual
               </strong>
             </div>
           </div>

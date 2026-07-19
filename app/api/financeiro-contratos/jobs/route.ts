@@ -5,7 +5,7 @@ import {
   listFinancialContractJobs,
 } from "@/lib/financeiro-contratos/jobs-db";
 import { parseFinancialContractFile } from "@/lib/financeiro-contratos/parser";
-import { generateFinancialContractResult } from "@/lib/financeiro-contratos/rules";
+import { generateFinancialContractResultWithAI } from "@/lib/financeiro-contratos/rules";
 import { saveFinancialContractFile } from "@/lib/financeiro-contratos/uploads";
 
 export async function GET(request: Request) {
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const result = generateFinancialContractResult(payload, savedFiles);
+    const result = generateFinancialContractResultWithAI(payload, savedFiles);
 
     const job = await createFinancialContractJob({
       jobModule,

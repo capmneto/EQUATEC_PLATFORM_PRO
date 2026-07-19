@@ -2,7 +2,7 @@
 // Fonte única de verdade para os dados de schema.org (JSON-LD) do site.
 // Importado pelo layout.tsx (global) e por páginas específicas quando necessário.
 
-const SITE_URL = "https://novo.equatec-eng.com.br";
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://novo.equatec-eng.com.br";
 
 /**
  * Organization — representa a EQUATEC como entidade.

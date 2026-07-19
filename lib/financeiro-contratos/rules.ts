@@ -58,6 +58,13 @@ export interface ResultadoProvisao {
   linhas: LinhaDRE[];
   alertas: string[];
   estimativas: string[];
+  confirmacoesPendentes?: Array<{
+    codigo: string;
+    conta: string;
+    valorRecomendado: number;
+    racional: string;
+    acao: string;
+  }>;
 }
 
 // Taxa de impostos s/faturamento (Regra 1)
@@ -292,6 +299,7 @@ export function aplicarRegrasPEC(
 ): ResultadoProvisao {
   const alertas: string[] = [];
   const estimativas: string[] = [];
+  const confirmacoesPendentes: NonNullable<ResultadoProvisao["confirmacoesPendentes"]> = [];
   const linhasFinais: LinhaDRE[] = [...linhas];
 
   // Receita bruta
@@ -306,9 +314,17 @@ export function aplicarRegrasPEC(
   // REGRA 1: 32201
   const linha32201 = linhas.find(l => l.codigoConta.startsWith("32201") || l.ccSup.includes("31201"));
   const valor32201Atual = linha32201?.valor || null;
+  const r32201Referencia = calcular32201(receita);
   if (!valor32201Atual || Math.abs(valor32201Atual) === 0) {
-    const r32201 = calcular32201(receita);
+    const r32201 = r32201Referencia;
     estimativas.push(`32201: ${r32201.regra}`);
+    confirmacoesPendentes.push({
+      codigo: "32201",
+      conta: "IMPOSTOS S/FATURAMENTO",
+      valorRecomendado: r32201.valorCalculado,
+      racional: `Nao ha valor oficial lancado para 32201 nesta provisao. O sistema recomenda ${formatCurrency(r32201.valorCalculado)} seguindo o racional: ${r32201.regra}.`,
+      acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+    });
     // Atualiza linha existente ou cria nova
     const idx = linhasFinais.findIndex(l => l.codigoConta.startsWith("32201"));
     if (idx >= 0) {
@@ -323,6 +339,17 @@ export function aplicarRegrasPEC(
         estado: "ESTIMADO",
       });
     }
+  } else if (divergenciaMaterial(valor32201Atual, r32201Referencia.valorCalculado)) {
+    alertas.push(
+      `32201 possui valor oficial de ${formatCurrency(valor32201Atual)}. O sistema nao substituiu o lancamento, mas recomenda conferir ${formatCurrency(r32201Referencia.valorCalculado)} pelo racional: ${r32201Referencia.regra}.`,
+    );
+    confirmacoesPendentes.push({
+      codigo: "32201",
+      conta: linha32201?.conta || "IMPOSTOS S/FATURAMENTO",
+      valorRecomendado: r32201Referencia.valorCalculado,
+      racional: `Valor oficial mantido. A recomendacao existe porque o lancamento diverge materialmente do racional ${r32201Referencia.regra}.`,
+      acao: "Confirmar se o valor oficial e o valor correto do mes ou editar a provisao.",
+    });
   }
 
   // PESSOAL total
@@ -336,6 +363,13 @@ export function aplicarRegrasPEC(
   const rProv = calcularProvisoesTrabalhistas(pessoal, provisoesAtual);
   if (rProv.estado === "ESTIMADO") {
     estimativas.push(`41105: ${rProv.regra}`);
+    confirmacoesPendentes.push({
+      codigo: "41105",
+      conta: "PROVISOES TRABALHISTAS",
+      valorRecomendado: rProv.valorCalculado,
+      racional: `Nao ha valor oficial lancado para provisoes trabalhistas. O sistema recomenda ${formatCurrency(rProv.valorCalculado)} seguindo o racional: ${rProv.regra}.`,
+      acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+    });
     linhasFinais.push({
       ccSup: "41105 - PROVISOES TRABALHISTAS",
       conta: "41105 - PROVISOES TRABALHISTAS TOTAL (ESTIMADO)",
@@ -344,6 +378,10 @@ export function aplicarRegrasPEC(
       valor: rProv.valorCalculado,
       estado: "ESTIMADO",
     });
+  } else if (divergenciaMaterial(provisoesAtual, -pessoal * TAXA_PROV_TRABALHISTAS)) {
+    alertas.push(
+      `41105 possui valor oficial de ${formatCurrency(provisoesAtual)}. O sistema manteve o lancamento e recomenda validar contra 26,25% de PESSOAL.`,
+    );
   }
 
   // REGRA 3: Prêmios
@@ -351,6 +389,13 @@ export function aplicarRegrasPEC(
   const rPremio = calcularPremios(premioAtual, ctx, mesesAnteriores);
   if (rPremio.estado === "ESTIMADO" && rPremio.valorCalculado !== 0) {
     estimativas.push(`41101024: ${rPremio.regra}`);
+    confirmacoesPendentes.push({
+      codigo: "41101024",
+      conta: "PREMIOS",
+      valorRecomendado: rPremio.valorCalculado,
+      racional: `Nao ha valor oficial lancado ou o valor esta zerado. O sistema recomenda ${formatCurrency(rPremio.valorCalculado)} seguindo o racional: ${rPremio.regra}.`,
+      acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+    });
     const idx = linhasFinais.findIndex(l => l.codigoConta === "41101024");
     if (idx >= 0) {
       linhasFinais[idx] = { ...linhasFinais[idx], valor: rPremio.valorCalculado, estado: "ESTIMADO" };
@@ -360,22 +405,66 @@ export function aplicarRegrasPEC(
   // REGRA 4: Assistência Médica
   const medAtual = linhas.find(l => l.codigoConta === "41106010")?.valor || null;
   const rMed = calcularBeneficioSaude("41106010", "ASSISTENCIA MEDICA", medAtual, ctx, mesesAnteriores);
-  if (rMed.estado === "ESTIMADO") estimativas.push(`41106010: ${rMed.regra}`);
+  if (rMed.estado === "ESTIMADO") {
+    estimativas.push(`41106010: ${rMed.regra}`);
+    if (rMed.valorCalculado !== 0) {
+      confirmacoesPendentes.push({
+        codigo: "41106010",
+        conta: "ASSISTENCIA MEDICA",
+        valorRecomendado: rMed.valorCalculado,
+        racional: `Nao ha valor oficial lancado ou o valor esta zerado. O sistema recomenda ${formatCurrency(rMed.valorCalculado)} seguindo o racional: ${rMed.regra}.`,
+        acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+      });
+    }
+  }
 
   // REGRA 5: Assistência Odontológica
   const odontoAtual = linhas.find(l => l.codigoConta === "41106011")?.valor || null;
   const rOdonto = calcularBeneficioSaude("41106011", "ASSISTENCIA ODONTOLOGICA", odontoAtual, ctx, mesesAnteriores);
-  if (rOdonto.estado === "ESTIMADO") estimativas.push(`41106011: ${rOdonto.regra}`);
+  if (rOdonto.estado === "ESTIMADO") {
+    estimativas.push(`41106011: ${rOdonto.regra}`);
+    if (rOdonto.valorCalculado !== 0) {
+      confirmacoesPendentes.push({
+        codigo: "41106011",
+        conta: "ASSISTENCIA ODONTOLOGICA",
+        valorRecomendado: rOdonto.valorCalculado,
+        racional: `Nao ha valor oficial lancado ou o valor esta zerado. O sistema recomenda ${formatCurrency(rOdonto.valorCalculado)} seguindo o racional: ${rOdonto.regra}.`,
+        acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+      });
+    }
+  }
 
   // REGRA 8: Juros
   const jurosAtual = linhas.find(l => l.codigoConta === "41601021")?.valor || null;
   const rJuros = calcularJuros(jurosAtual, ctx, mesesAnteriores);
-  if (rJuros.estado === "ESTIMADO") estimativas.push(`41601021: ${rJuros.regra}`);
+  if (rJuros.estado === "ESTIMADO") {
+    estimativas.push(`41601021: ${rJuros.regra}`);
+    if (rJuros.valorCalculado !== 0) {
+      confirmacoesPendentes.push({
+        codigo: "41601021",
+        conta: "JUROS ATRASO CLIENTE",
+        valorRecomendado: rJuros.valorCalculado,
+        racional: `Nao ha valor oficial lancado ou o valor esta zerado. O sistema recomenda ${formatCurrency(rJuros.valorCalculado)} seguindo o racional: ${rJuros.regra}.`,
+        acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+      });
+    }
+  }
 
   // REGRA 9: Depreciações
   const depAtual = linhas.find(l => l.codigoConta === "41801006")?.valor || null;
   const rDep = calcularDepreciacoes(depAtual, ctx, competencia);
-  if (rDep.estado === "ESTIMADO") estimativas.push(`41801006: ${rDep.regra}`);
+  if (rDep.estado === "ESTIMADO") {
+    estimativas.push(`41801006: ${rDep.regra}`);
+    if (rDep.valorCalculado !== 0) {
+      confirmacoesPendentes.push({
+        codigo: "41801006",
+        conta: "DEPRECIACOES GERENCIAIS",
+        valorRecomendado: rDep.valorCalculado,
+        racional: `Nao ha valor oficial lancado ou o valor esta zerado. O sistema recomenda ${formatCurrency(rDep.valorCalculado)} seguindo o racional: ${rDep.regra}.`,
+        acao: "Confirmar o valor recomendado ou editar antes da divulgacao da ATA DE RESULTADOS.",
+      });
+    }
+  }
 
   // Totais finais
   const impostos = Math.abs(
@@ -448,6 +537,7 @@ export function aplicarRegrasPEC(
     linhas: linhasFinais,
     alertas,
     estimativas,
+    confirmacoesPendentes,
   };
 }
 
@@ -493,6 +583,173 @@ export interface ResultadoFinanceiroFinal {
   arquivosProcessados: number;
   arquivosComErro: number;
   avisos: string[];
+  dataIntelligence: {
+    totalRowsRead: number;
+    detectedValueTotal: number;
+    detectedValueTotalFormatted: string;
+    detectedClassifications: string[];
+    columnCoverage: Record<string, boolean>;
+    parsedFiles: Array<Record<string, unknown>>;
+  };
+  executiveSummary: string[];
+  aiContractAnalysis: {
+    title: string;
+    health: "SAUDAVEL" | "ATENCAO" | "CRITICO";
+    riskLevel: "BAIXO" | "MEDIO" | "ALTO";
+    confidence: number;
+    diagnosis: string;
+    findings: string[];
+    recommendedActions: string[];
+  };
+  historicoAjustesProvisao?: Array<{
+    competencia: string;
+    pec: string;
+    codigo: string;
+    conta: string;
+    valorRecomendado: number;
+    racional: string;
+    status: "PENDENTE_CONFIRMACAO";
+    createdAt: string;
+  }>;
+}
+
+function divergenciaMaterial(valorOficial: number, valorRecomendado: number): boolean {
+  if (!valorOficial || !valorRecomendado) return false;
+  const base = Math.max(Math.abs(valorOficial), 1);
+  return Math.abs(Math.abs(valorRecomendado) - Math.abs(valorOficial)) / base > 0.35;
+}
+
+function formatCurrency(value: number): string {
+  return Number(value || 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function buildDataIntelligence(savedFiles: ArquivoSalvoComParse[]) {
+  const parsedFiles = savedFiles.map((file) => {
+    const parsed = file.parsed;
+    const linhas = parsed?.pecs.flatMap((pec) => pec.linhas) || [];
+    const detectedValueTotal = linhas.reduce(
+      (acc, linha) => acc + Math.abs(linha.valor || 0),
+      0,
+    );
+
+    return {
+      originalName: file.originalName || file.fileName || "arquivo",
+      label: file.label || "arquivo",
+      classification: parsed?.tipo || "NAO_PROCESSADO",
+      totalRows: parsed?.totalLinhas || 0,
+      detectedValueTotal,
+      sheetNames: ["Export"],
+      detectedBases: parsed ? [parsed.tipo] : [],
+      warnings: parsed?.erros || (file.parseError ? [file.parseError] : []),
+      sheets: [
+        {
+          sheetName: "Export",
+          rowCount: parsed?.totalLinhas || 0,
+          headerRowIndex: 1,
+          detectedColumns: {
+            pec: Boolean(file.parsed?.pecs?.some((pec) => pec.pec !== "GERAL")),
+            account: linhas.some((linha) => Boolean(linha.codigoConta)),
+            supplier: false,
+            value: linhas.some((linha) => linha.valor !== null),
+          },
+          normalizedPreview: linhas.slice(0, 8).map((linha) => ({
+            contaSuperior: linha.ccSup,
+            conta: linha.conta,
+            codigoConta: linha.codigoConta,
+            valor: linha.valor,
+            origem: linha.estado,
+          })),
+        },
+      ],
+    };
+  });
+
+  const totalRowsRead = parsedFiles.reduce(
+    (acc, file) => acc + Number(file.totalRows || 0),
+    0,
+  );
+  const detectedValueTotal = parsedFiles.reduce(
+    (acc, file) => acc + Number(file.detectedValueTotal || 0),
+    0,
+  );
+  const detectedClassifications = Array.from(
+    new Set(
+      parsedFiles
+        .map((file) => String(file.classification || ""))
+        .filter(Boolean),
+    ),
+  );
+
+  return {
+    totalRowsRead,
+    detectedValueTotal,
+    detectedValueTotalFormatted: formatCurrency(detectedValueTotal),
+    detectedClassifications,
+    columnCoverage: {
+      pec: savedFiles.some((file) =>
+        Boolean(file.parsed?.pecs?.some((pec) => pec.pec !== "GERAL")),
+      ),
+      conta: savedFiles.some((file) =>
+        Boolean(file.parsed?.pecs?.some((pec) => pec.linhas.some((linha) => linha.codigoConta))),
+      ),
+      fornecedor: false,
+      valor: savedFiles.some((file) =>
+        Boolean(file.parsed?.pecs?.some((pec) => pec.linhas.some((linha) => linha.valor !== null))),
+      ),
+      competencia: savedFiles.some((file) => Boolean(file.parsed?.competencia)),
+    },
+    parsedFiles,
+  };
+}
+
+function buildContractAIAnalysis(resultado: ResultadoProvisao, avisos: string[]) {
+  const margemPercent = resultado.margem * 100;
+  const riskLevel =
+    resultado.receita === 0 || margemPercent < 3 ? "ALTO" : margemPercent < 10 ? "MEDIO" : "BAIXO";
+  const health = riskLevel === "ALTO" ? "CRITICO" : riskLevel === "MEDIO" ? "ATENCAO" : "SAUDAVEL";
+  const estimatedCount = resultado.linhas.filter((linha) => linha.estado === "ESTIMADO").length;
+  const officialCount = resultado.linhas.filter((linha) => linha.estado === "OFICIAL").length;
+  const confidence = Math.max(
+    35,
+    Math.min(95, Math.round((officialCount / Math.max(resultado.linhas.length, 1)) * 70 + 25)),
+  );
+
+  const findings = [
+    `Receita analisada de ${formatCurrency(resultado.receita)} com resultado preliminar de ${formatCurrency(resultado.resultado)}.`,
+    `Margem estimada de ${margemPercent.toFixed(1).replace(".", ",")}% e EBITDA de ${formatCurrency(resultado.ebitda)}.`,
+    `${estimatedCount} linha(s) foram tratadas como estimativa automática e ${officialCount} linha(s) como dado oficial.`,
+    ...avisos.slice(0, 3),
+  ];
+
+  const recommendedActions = [
+    resultado.receita === 0
+      ? "Carregar base de receita/ROL ou informar receita da competência para melhorar o diagnóstico."
+      : "Validar se a receita usada corresponde ao faturamento/ROL oficial da competência.",
+    estimatedCount > 0
+      ? "Revisar contas estimadas de maior impacto antes do fechamento contábil."
+      : "Manter trilha das contas oficiais para comparar provisão e realizado no fechamento.",
+    resultado.margem < 0.1
+      ? "Priorizar análise de contas de pessoal, encargos, benefícios e fornecedores recorrentes."
+      : "Monitorar variações fora do padrão e registrar aprendizado para próxima provisão.",
+  ];
+
+  return {
+    title: "Parecer IA - Saude Financeira do Contrato",
+    health,
+    riskLevel,
+    confidence,
+    diagnosis:
+      riskLevel === "ALTO"
+        ? "O contrato exige ação gerencial imediata: a margem está baixa, negativa ou sem receita confiável para sustentar a provisão."
+        : riskLevel === "MEDIO"
+          ? "O contrato apresenta pontos de atenção: a margem existe, mas ainda depende de validação das estimativas e das contas de maior impacto."
+          : "O contrato apresenta sinal financeiro saudável na provisão preliminar, com recomendação de manter monitoramento de desvios.",
+    findings,
+    recommendedActions,
+  };
 }
 
 /**
@@ -597,5 +854,44 @@ export function generateFinancialContractResult(
     arquivosComErro,
     avisos: [...avisos, ...resultado.alertas],
   };
+}
+
+export function generateFinancialContractResultWithAI(
+  payload: PayloadFinanceiro,
+  savedFiles: ArquivoSalvoComParse[],
+): ResultadoFinanceiroFinal {
+  const base = generateFinancialContractResult(payload, savedFiles) as ResultadoFinanceiroFinal;
+
+  base.resultado.ebitda = base.resultado.resultado + base.resultado.depreciacoes;
+  base.resultado.margem =
+    base.resultado.receita > 0 ? base.resultado.resultado / base.resultado.receita : 0;
+  base.resultado.margemEbitda =
+    base.resultado.receita > 0 ? base.resultado.ebitda / base.resultado.receita : 0;
+
+  base.dataIntelligence = buildDataIntelligence(savedFiles);
+  base.aiContractAnalysis = buildContractAIAnalysis(base.resultado, base.avisos || []);
+  base.historicoAjustesProvisao = (base.resultado.confirmacoesPendentes || []).map((item) => ({
+    competencia: base.competencia,
+    pec: base.pec,
+    codigo: item.codigo,
+    conta: item.conta,
+    valorRecomendado: item.valorRecomendado,
+    racional: item.racional,
+    status: "PENDENTE_CONFIRMACAO",
+    createdAt: new Date().toISOString(),
+  }));
+  base.executiveSummary = [
+    `Competencia ${base.competencia} | PEC ${base.pec}.`,
+    `Receita ${formatCurrency(base.resultado.receita)}, custo estimado ${formatCurrency(
+      base.resultado.receita - base.resultado.resultado,
+    )}, resultado ${formatCurrency(base.resultado.resultado)}.`,
+    `Margem ${Number(base.resultado.margem * 100).toFixed(1).replace(".", ",")}% e EBITDA ${formatCurrency(
+      base.resultado.ebitda,
+    )}.`,
+    `${base.historicoAjustesProvisao.length} ajuste(s)/estimativa(s) ficaram no historico para confirmacao e aprendizado sistemico.`,
+    `IA gerencial: ${base.aiContractAnalysis.diagnosis}`,
+  ];
+
+  return base;
 }
 

@@ -31,6 +31,12 @@ function brl(value: number) {
   });
 }
 
+function valueColorClass(row: any) {
+  if (row?.estado === "ESTIMADO") return "text-blue-700";
+  if (Number(row?.valor || 0) < 0) return "text-red-700";
+  return "text-black";
+}
+
 const workflowLinks = [
   { label: "Cockpit", href: "/admin/financeiro-contratos" },
   { label: "Diagnóstico", href: "/admin/financeiro-contratos/diagnostico" },
@@ -49,7 +55,9 @@ export default function FinanceiroWorkflowClient({
   const [jobs, setJobs] = useState<Job[]>([]);
   const [files, setFiles] = useState<Record<string, File | null>>({});
   const [result, setResult] = useState<AnyResult | null>(null);
+  const [aiOpinion, setAiOpinion] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -95,6 +103,7 @@ export default function FinanceiroWorkflowClient({
     try {
       setLoading(true);
       setResult(null);
+      setAiOpinion(null);
 
       const formData = new FormData();
 
@@ -139,6 +148,25 @@ export default function FinanceiroWorkflowClient({
     }
   }
 
+  async function generateAIAnalysis() {
+    if (!result) return;
+
+    try {
+      setAiLoading(true);
+
+      const response = await fetch("/api/financeiro-contratos/ai-analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result }),
+      });
+
+      const data = await response.json();
+      setAiOpinion(data.content || "Não foi possível gerar o parecer de IA.");
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
   useEffect(() => {
     loadJobs();
   }, []);
@@ -146,6 +174,8 @@ export default function FinanceiroWorkflowClient({
   const selectedFiles = Object.values(files).filter(Boolean).length;
   const parsedFiles = result?.dataIntelligence?.parsedFiles || [];
   const columnCoverage = result?.dataIntelligence?.columnCoverage || {};
+  const provisionRows = result?.resultado?.linhas || [];
+  const pendingConfirmations = result?.resultado?.confirmacoesPendentes || [];
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -178,6 +208,12 @@ export default function FinanceiroWorkflowClient({
 
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div>
+              <img
+                src="/brand/equatec-contracts.png"
+                alt="EQUATEC Contracts"
+                className="mb-6 max-h-28 w-auto rounded-2xl bg-white object-contain p-3"
+              />
+
               <h1 className="max-w-5xl text-4xl font-black tracking-tight md:text-5xl">
                 {title}
               </h1>
@@ -405,6 +441,85 @@ export default function FinanceiroWorkflowClient({
 
         {result && (
           <section className="mb-8 space-y-6">
+            {result.aiContractAnalysis && (
+              <div className="rounded-3xl border border-cyan-400/20 bg-slate-900 p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+                      Inteligência de Contratos
+                    </p>
+                    <h2 className="mt-2 text-2xl font-black">
+                      {result.aiContractAnalysis.title}
+                    </h2>
+                    <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-300">
+                      {result.aiContractAnalysis.diagnosis}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={generateAIAnalysis}
+                    disabled={aiLoading}
+                    className="rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-black text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
+                  >
+                    {aiLoading ? "Gerando parecer..." : "Gerar parecer IA"}
+                  </button>
+                </div>
+
+                <div className="mt-5 grid gap-4 md:grid-cols-3">
+                  <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+                    <p className="text-sm text-slate-400">Saúde</p>
+                    <strong className="mt-2 block text-xl font-black text-cyan-300">
+                      {result.aiContractAnalysis.health}
+                    </strong>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+                    <p className="text-sm text-slate-400">Risco</p>
+                    <strong className="mt-2 block text-xl font-black text-amber-300">
+                      {result.aiContractAnalysis.riskLevel}
+                    </strong>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+                    <p className="text-sm text-slate-400">Confiança</p>
+                    <strong className="mt-2 block text-xl font-black text-emerald-300">
+                      {result.aiContractAnalysis.confidence}%
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-4 lg:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+                    <p className="mb-3 text-sm font-black text-cyan-300">
+                      Achados
+                    </p>
+                    <div className="space-y-2 text-sm leading-6 text-slate-300">
+                      {(result.aiContractAnalysis.findings || []).map((item: string) => (
+                        <p key={item}>{item}</p>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+                    <p className="mb-3 text-sm font-black text-cyan-300">
+                      Ações recomendadas
+                    </p>
+                    <div className="space-y-2 text-sm leading-6 text-slate-300">
+                      {(result.aiContractAnalysis.recommendedActions || []).map((item: string) => (
+                        <p key={item}>{item}</p>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {aiOpinion && (
+                  <pre className="mt-5 whitespace-pre-wrap rounded-2xl border border-cyan-400/20 bg-slate-950 p-5 text-sm leading-7 text-slate-200">
+                    {aiOpinion}
+                  </pre>
+                )}
+              </div>
+            )}
+
             <div className="rounded-3xl border border-cyan-400/20 bg-slate-900 p-6">
               <h2 className="text-2xl font-black">Resultado gerencial preliminar</h2>
 
@@ -475,6 +590,101 @@ export default function FinanceiroWorkflowClient({
                 ))}
               </div>
             </div>
+
+            {pendingConfirmations.length > 0 && (
+              <div className="rounded-3xl border border-blue-400/30 bg-blue-400/10 p-6">
+                <h2 className="text-2xl font-black text-blue-200">
+                  Estimativas pendentes de confirmação
+                </h2>
+
+                <div className="mt-4 space-y-3">
+                  {pendingConfirmations.map((item: any) => (
+                    <div
+                      key={`${item.codigo}-${item.valorRecomendado}`}
+                      className="rounded-2xl border border-blue-300/30 bg-slate-950 p-4 text-sm leading-6 text-slate-200"
+                    >
+                      <strong className="text-blue-300">
+                        {item.codigo} • {item.conta} • {brl(item.valorRecomendado)}
+                      </strong>
+                      <p className="mt-2">{item.racional}</p>
+                      <p className="mt-1 font-bold text-blue-200">{item.acao}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {provisionRows.length > 0 && (
+              <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-2xl font-black">Tabela da provisão</h2>
+                    <p className="mt-2 text-sm text-slate-400">
+                      Valores oficiais da planilha são mantidos como valor do mês.
+                      Estimativas aparecem em azul e ficam pendentes de confirmação
+                      após a divulgação da ATA DE RESULTADOS.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm font-bold">
+                  <span className="rounded-full bg-white px-3 py-2 text-black">
+                    Preto: positivo/oficial
+                  </span>
+                  <span className="rounded-full bg-white px-3 py-2 text-red-700">
+                    Vermelho: negativo
+                  </span>
+                  <span className="rounded-full bg-white px-3 py-2 text-blue-700">
+                    Azul: estimado a confirmar
+                  </span>
+                </div>
+
+                <div className="mt-5 overflow-auto rounded-2xl border border-slate-800 bg-white">
+                  <table className="min-w-full text-left text-sm">
+                    <thead className="bg-slate-100 text-xs uppercase tracking-wide text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3">Conta sup.</th>
+                        <th className="px-4 py-3">Conta</th>
+                        <th className="px-4 py-3">Fonte</th>
+                        <th className="px-4 py-3 text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {provisionRows.slice(0, 120).map((row: any, index: number) => (
+                        <tr
+                          key={`${row.codigoConta}-${index}`}
+                          className="border-t border-slate-200"
+                        >
+                          <td className="px-4 py-3 text-slate-700">
+                            {row.ccSup || "Sem grupo"}
+                          </td>
+                          <td className="px-4 py-3 text-slate-900">
+                            {row.conta || row.descricaoConta}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">
+                            {row.estado === "ESTIMADO"
+                              ? "Estimado - confirmar ATA"
+                              : row.estado === "EDITADO"
+                                ? "Editado pelo usuário"
+                                : "Oficial da planilha"}
+                          </td>
+                          <td className={`px-4 py-3 text-right font-black ${valueColorClass(row)}`}>
+                            {brl(row.valor || 0)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {provisionRows.length > 120 && (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Exibindo as primeiras 120 linhas. O JSON técnico mantém o
+                    conjunto completo do processamento.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="space-y-4">
               {parsedFiles.map((file: any) => (
