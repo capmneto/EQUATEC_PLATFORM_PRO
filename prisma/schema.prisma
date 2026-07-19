@@ -201,3 +201,21 @@ model Lead {
   @@index([email])
   @@index([status])
 }
+
+model FinancialContractJob {
+  id        String   @id @default(cuid())
+  jobModule String
+  title     String
+  pec       String?
+  periodRef String?
+  status    String   @default("PROCESSADO")
+  payload   Json?
+  files     Json?
+  result    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([jobModule])
+  @@index([periodRef])
+  @@map("financial_contract_jobs")
+}
